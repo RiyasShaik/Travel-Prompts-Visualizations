@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Travel Prompts — D3.js Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  /* ─── RESET & BASE ─── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@400;500;600&display=swap');
+
+  :root {
+    --bg: #0f1117;
+    --card: #161822;
+    --card-border: #252836;
+    --text: #e2e4ea;
+    --text-muted: #7a7f94;
+    --accent: #e8a832;
+    --accent2: #5eacf0;
+    --accent3: #a06edb;
+    --accent4: #5edb8e;
+    --accent5: #db5e6e;
+
+    /* Region palette */
+    --europe: #5eacf0;
+    --asia: #e8a832;
+    --n-america: #5edb8e;
+    --s-america: #a06edb;
+    --africa: #db5e6e;
+    --oceania: #f07d5e;
+    --global: #7a7f94;
+    --antarctica: #b8c4d4;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', system-ui, sans-serif;
+    font-size: 14px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ─── HEADER ─── */
+  header {
+    text-align: center;
+    padding: 48px 24px 20px;
+    position: relative;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 60px; height: 2px;
+    background: var(--accent);
+    border-radius: 1px;
+  }
+  header h1 {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 2.2rem;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    color: #fff;
+  }
+  header p {
+    color: var(--text-muted);
+    margin-top: 6px;
+    font-size: 0.92rem;
+  }
+
+  /* ─── NAV TABS ─── */
+  .nav-tabs {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    padding: 28px 16px 12px;
+    flex-wrap: wrap;
+  }
+  .nav-tabs button {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    color: var(--text-muted);
+    padding: 8px 18px;
+    border-radius: 20px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 500;
+    transition: all .25s;
+    font-family: inherit;
+  }
+  .nav-tabs button:hover { border-color: var(--accent); color: var(--text); }
+  .nav-tabs button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #1a1a1a;
+    font-weight: 600;
+  }
+
+  /* ─── PANEL / VIEWS ─── */
+  .view { display: none; padding: 12px 20px 40px; max-width: 1100px; margin: 0 auto; }
+  .view.active { display: block; }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+    padding: 24px;
+    margin-bottom: 24px;
+  }
+  .panel-title {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: #fff;
+    margin-bottom: 4px;
+  }
+  .panel-sub { color: var(--text-muted); font-size: 0.82rem; margin-bottom: 16px; }
+
+  /* ─── LEGEND ─── */
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-muted); }
+  .legend-swatch { width: 12px; height: 12px; border-radius: 3px; }
+
+  /* ─── TOOLTIP ─── */
+  .tooltip {
+    position: fixed;
+    background: #1e2028;
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .2s;
+    z-index: 999;
+    max-width: 220px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.4);
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip .t-title { font-weight: 600; color: #fff; font-size: .85rem; margin-bottom: 4px; }
+  .tooltip .t-row { display: flex; justify-content: space-between; gap: 18px; font-size: .8rem; color: var(--text-muted); }
+  .tooltip .t-val { color: var(--text); font-weight: 500; }
+
+  /* ─── SVG DEFAULTS ─── */
+  svg text { font-family: 'DM Sans', sans-serif; }
+  .axis-label { fill: var(--text-muted); font-size: 11px; }
+  .grid-line { stroke: var(--card-border); stroke-width: .8; }
+
+  /* ─── SUNBURST ─── */
+  #sunburst-svg { display: block; margin: 0 auto; }
+  .sun-arc { transition: filter .2s; cursor: pointer; }
+  .sun-arc:hover { filter: brightness(1.25); }
+  .sun-label { fill: var(--text); font-size: 10px; pointer-events: none; }
+
+  /* ─── HEATMAP ─── */
+  .heat-cell { rx: 5; cursor: pointer; transition: filter .2s; }
+  .heat-cell:hover { filter: brightness(1.3); }
+
+  /* ─── CHORD / ARC ─── */
+  .chord-group .arc { transition: opacity .25s; }
+  .chord-group .ribbon { transition: opacity .25s; }
+
+  /* ─── BAR CHART ─── */
+  .bar-group rect { transition: filter .2s; cursor: pointer; }
+  .bar-group rect:hover { filter: brightness(1.2); }
+
+  /* ─── LINE CHART ─── */
+  .area-path { transition: opacity .2s; }
+  .line-path { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+  .dot-circle { transition: r .15s, filter .15s; }
+  .dot-circle:hover { filter: brightness(1.3); }
+
+  /* ─── OVERVIEW STATS ─── */
+  .stats-row { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  .stat-card {
+    flex: 1 1 140px;
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .stat-card .stat-num { font-size: 1.7rem; font-weight: 700; color: var(--accent); font-family: 'Playfair Display', serif; }
+  .stat-card .stat-label { color: var(--text-muted); font-size: 0.78rem; margin-top: 2px; text-transform: uppercase; letter-spacing: .5px; }
+
+  /* ─── RESPONSIVE ─── */
+  @media (max-width: 640px) {
+    header h1 { font-size: 1.5rem; }
+    .panel { padding: 16px; }
+    .view { padding: 8px 10px 30px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Tooltip -->
+<div class="tooltip" id="tooltip"></div>
+
+<!-- Header -->
+<header>
+  <h1>Travel Prompts Visualization</h1>
+  <!-- <p>200 prompts · 9 categories · 8 regions — interactive explorations</p> -->
+</header>
+
+<!-- Nav -->
+<nav class="nav-tabs" id="navTabs">
+  <button class="active" data-view="overview">Overview</button>
+  <button data-view="sunburst">Sunburst</button>
+  <button data-view="heatmap">Heatmap</button>
+  <button data-view="chord">Category ↔ Intent</button>
+  <button data-view="timeline">Monthly Trends</button>
+</nav>
+
+<!-- ──── OVERVIEW ──── -->
+<div class="view active" id="view-overview">
+  <div class="stats-row" id="statsRow"></div>
+  <div class="panel">
+    <div class="panel-title">Prompts by Region</div>
+    <div class="panel-sub">Grouped bar — category breakdown inside each region</div>
+    <div id="bar-container"></div>
+  </div>
+</div>
+
+<!-- ──── SUNBURST ──── -->
+<div class="view" id="view-sunburst">
+  <div class="panel">
+    <div class="panel-title">Category → Sub-Category Hierarchy</div>
+    <div class="panel-sub">Click the centre to zoom out · hover for details</div>
+    <div id="sunburst-container"></div>
+  </div>
+</div>
+
+<!-- ──── HEATMAP ──── -->
+<div class="view" id="view-heatmap">
+  <div class="panel">
+    <div class="panel-title">Category × Complexity Heatmap</div>
+    <div class="panel-sub">Cell size = count · colour intensity = magnitude</div>
+    <div id="heatmap-container"></div>
+  </div>
+</div>
+
+<!-- ──── CHORD ──── -->
+<div class="view" id="view-chord">
+  <div class="panel">
+    <div class="panel-title">Category ↔ Intent Chord Diagram</div>
+    <div class="panel-sub">Ribbon width = number of prompts linking a category to an intent</div>
+    <div id="chord-container"></div>
+  </div>
+</div>
+
+<!-- ──── TIMELINE ──── -->
+<div class="view" id="view-timeline">
+  <div class="panel">
+    <div class="panel-title">Monthly Distribution by Region</div>
+    <div class="panel-sub">Stacked area — see which regions peak in which months</div>
+    <div id="timeline-container"></div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  RAW DATA  (embedded from CSV)
+// ═══════════════════════════════════════════════════════
+const RAW = `Prompt_ID,Category,Sub_Category,Intent,Complexity,Estimated_Month,Region
+1,Trip Planning,Itinerary Planning,Informational,Medium,January,Europe
+2,Destination Discovery,Beach Vacations,Exploratory,Low,February,Asia
+3,Trip Planning,Packing & Gear,Informational,Low,November,Europe
+4,Accommodation,Budget Travel,Informational,Low,March,North America
+5,Visa & Documents,Visa Process,Informational,Medium,April,Asia
+6,Content Creation,Blog Writing,Creative,High,June,Asia
+7,Destination Discovery,Nature & Parks,Exploratory,Low,May,North America
+8,Trip Planning,Flight Search,Transactional,Low,October,Europe
+9,Content Creation,Review Writing,Creative,Medium,February,Asia
+10,Trip Planning,Budget Travel,Informational,Low,July,Europe
+11,Trip Planning,Cruise Planning,Exploratory,Medium,December,North America
+12,Health & Safety,Vaccinations,Informational,Medium,August,Africa
+13,Trip Planning,Road Trip,Informational,High,April,North America
+14,Language & Culture,Translation,Utility,Low,March,Asia
+15,Destination Discovery,Seasonal Travel,Exploratory,Low,September,Europe
+16,Content Creation,Poetry,Creative,Medium,June,Europe
+17,Trip Planning,Budget Travel,Transactional,Low,January,Europe
+18,Food & Cuisine,Local Food,Exploratory,Low,May,North America
+19,Content Creation,Photography Guide,Creative,High,October,Asia
+20,Accommodation,Hostel Booking,Transactional,Low,March,South America
+21,Destination Discovery,Adventure Travel,Exploratory,Medium,November,Oceania
+22,Visa & Documents,Entry Requirements,Informational,Medium,February,Europe
+23,Trip Planning,Backpacking,Creative,High,July,South America
+24,Accommodation,Resort Comparison,Informational,Medium,April,North America
+25,Destination Discovery,Off the Beaten Path,Exploratory,Low,June,Europe
+26,Sustainable Travel,Eco-Friendly Travel,Informational,Medium,August,Global
+27,Destination Discovery,Romantic Travel,Exploratory,Low,February,Europe
+28,Content Creation,Social Media,Creative,Low,July,Europe
+29,Destination Discovery,Water Sports,Exploratory,Medium,January,Oceania
+30,Trip Planning,Airport Transfer,Utility,Low,March,Asia
+31,Trip Planning,Cultural Travel,Informational,High,October,Asia
+32,Health & Safety,Safety Tips,Informational,Medium,May,Africa
+33,Trip Planning,Itinerary Planning,Informational,Medium,December,Africa
+34,Trip Planning,Island Hopping,Informational,Medium,August,Europe
+35,Content Creation,Review Writing,Creative,High,September,Africa
+36,Trip Planning,Travel Tools,Informational,Low,January,Global
+37,Health & Safety,Jet Lag,Informational,Low,November,Oceania
+38,Destination Discovery,Winter Sports,Exploratory,Medium,December,Europe
+39,Trip Planning,Budget Travel,Informational,High,June,Asia
+40,Trip Planning,Cultural Travel,Creative,High,April,Africa
+41,Visa & Documents,Pet Travel,Informational,Medium,July,Global
+42,Destination Discovery,Weekend Getaways,Exploratory,Low,February,Asia
+43,Trip Planning,Flight Search,Transactional,Low,March,Asia
+44,Content Creation,Story Writing,Creative,High,August,South America
+45,Destination Discovery,Seasonal Travel,Exploratory,Low,January,Asia
+46,Trip Planning,Adventure Travel,Informational,High,May,Asia
+47,Content Creation,Podcast Recommendations,Exploratory,Low,October,Europe
+48,Health & Safety,Solo Female Travel,Informational,Medium,September,Europe
+49,Trip Planning,Budget Planning,Informational,High,November,South America
+50,Destination Discovery,Cultural Attractions,Exploratory,Low,April,Europe
+51,Content Creation,Blog Writing,Creative,High,June,North America
+52,Health & Safety,Travel Insurance,Informational,Medium,August,Global
+53,Trip Planning,Food Tourism,Informational,High,July,Europe
+54,Destination Discovery,Nature & Wildlife,Exploratory,High,March,South America
+55,Content Creation,Social Media,Creative,Low,May,Asia
+56,Trip Planning,Expedition Travel,Informational,High,December,Antarctica
+57,Accommodation,Luxury Travel,Exploratory,Low,February,Africa
+58,Destination Discovery,Historical Sites,Exploratory,Medium,November,Asia
+59,Trip Planning,Camping,Informational,High,January,South America
+60,Trip Planning,Rail Travel,Transactional,Medium,September,Europe
+61,Trip Planning,Destination Guide,Creative,Medium,October,Asia
+62,Trip Planning,Flight Search,Transactional,Low,April,Asia
+63,Destination Discovery,Unique Experiences,Exploratory,Medium,June,Europe
+64,Trip Planning,Family Travel,Informational,Medium,July,Asia
+65,Content Creation,Review Writing,Creative,Medium,August,Europe
+66,Visa & Documents,Travel Restrictions,Informational,High,March,Asia
+67,Trip Planning,Honeymoon Planning,Informational,High,May,Europe
+68,Sustainable Travel,Volunteering,Informational,Medium,September,Africa
+69,Content Creation,Travel Narrative,Creative,High,November,Europe
+70,Destination Discovery,Winter Travel,Exploratory,Low,December,North America
+71,Trip Planning,Itinerary Planning,Informational,Medium,February,Europe
+72,Accommodation,Digital Nomad Travel,Informational,Medium,October,Europe
+73,Destination Discovery,Adventure Travel,Exploratory,Medium,April,North America
+74,Trip Planning,Packing & Gear,Informational,Low,June,North America
+75,Trip Planning,Public Transport,Utility,Medium,August,Asia
+76,Destination Discovery,Wine Tourism,Exploratory,Medium,September,Europe
+77,Trip Planning,Cultural Travel,Informational,High,July,Europe
+78,Visa & Documents,Customs Rules,Informational,Medium,January,North America
+79,Trip Planning,Destination Guide,Creative,High,March,Africa
+80,Trip Planning,Budget Travel,Informational,Low,November,Global
+81,Trip Planning,Road Trip,Informational,Low,May,North America
+82,Language & Culture,Language Prep,Informational,Medium,February,South America
+83,Content Creation,Visual Content,Creative,Low,July,Europe
+84,Trip Planning,Spiritual Travel,Informational,High,October,Asia
+85,Destination Discovery,River Travel,Exploratory,Medium,April,South America
+86,Destination Discovery,Photography,Exploratory,Medium,November,Oceania
+87,Content Creation,Video Scripting,Creative,High,August,Asia
+88,Accommodation,Luxury Travel,Transactional,High,June,Europe
+89,Language & Culture,Etiquette,Informational,Medium,January,Asia
+90,Trip Planning,Adventure Travel,Informational,High,March,South America
+91,Destination Discovery,Off the Beaten Path,Exploratory,Medium,December,Asia
+92,Trip Planning,Rail Travel,Transactional,Low,September,Europe
+93,Trip Planning,Wildlife Tourism,Creative,Medium,May,Oceania
+94,Destination Discovery,Festivals & Events,Exploratory,Medium,October,Asia
+95,Health & Safety,Solo Travel Safety,Informational,Medium,July,Asia
+96,Trip Planning,Cruise Planning,Informational,High,August,Europe
+97,Content Creation,Blog Writing,Creative,Medium,June,Europe
+98,Trip Planning,Public Transport,Utility,Medium,April,Europe
+99,Destination Discovery,Family Travel,Exploratory,Low,December,North America
+100,Trip Planning,Budget Planning,Informational,High,January,Europe
+101,Food & Cuisine,Nightlife & Dining,Exploratory,Low,March,Asia
+102,Trip Planning,Backpacking,Informational,High,February,North America
+103,Trip Planning,Local Transport,Informational,Medium,April,Asia
+104,Trip Planning,Destination Guide,Creative,Medium,October,Africa
+105,Destination Discovery,Water Sports,Exploratory,Low,July,North America
+106,Accommodation,Eco-Friendly Travel,Exploratory,Medium,November,North America
+107,Visa & Documents,Visa Process,Informational,Medium,January,Europe
+108,Content Creation,Social Media,Creative,Low,June,North America
+109,Destination Discovery,Hiking,Exploratory,Medium,August,North America
+110,Trip Planning,Budget Travel,Transactional,Low,May,Asia
+111,Destination Discovery,Wildlife Tourism,Exploratory,High,September,Africa
+112,Content Creation,Poetry,Creative,Low,December,Europe
+113,Food & Cuisine,Local Food,Exploratory,Medium,April,Europe
+114,Trip Planning,Island Travel,Informational,High,March,South America
+115,Accommodation,Seasonal Travel,Informational,Medium,July,Europe
+116,Content Creation,Video Scripting,Creative,High,October,Asia
+117,Trip Planning,Budget Travel,Transactional,Low,February,North America
+118,Trip Planning,Adventure Travel,Informational,High,June,South America
+119,Food & Cuisine,Romantic Dining,Exploratory,Medium,February,Europe
+120,Destination Discovery,Historical Sites,Exploratory,Medium,November,Asia
+121,Content Creation,Blog Writing,Creative,Medium,May,North America
+122,Accommodation,Luxury Travel,Transactional,High,August,Asia
+123,Health & Safety,Solo Travel Safety,Informational,Medium,January,South America
+124,Trip Planning,Itinerary Planning,Informational,Medium,September,Europe
+125,Trip Planning,Scenic Routes,Informational,Low,December,Asia
+126,Trip Planning,Shopping & Markets,Creative,Medium,March,Africa
+127,Destination Discovery,Off the Beaten Path,Exploratory,Medium,July,Asia
+128,Visa & Documents,Visa Process,Informational,Low,April,Asia
+129,Trip Planning,Adventure Travel,Informational,High,January,South America
+130,Destination Discovery,Adventure Travel,Exploratory,Medium,November,Oceania
+131,Content Creation,Social Media,Creative,Low,October,Asia
+132,Accommodation,Family Travel,Informational,Medium,June,Europe
+133,Destination Discovery,Festivals & Events,Exploratory,Medium,March,Asia
+134,Trip Planning,Adventure Travel,Informational,High,February,Asia
+135,Trip Planning,Island Hopping,Transactional,Medium,August,Europe
+136,Accommodation,Wellness Travel,Exploratory,Medium,January,Asia
+137,Content Creation,Review Writing,Creative,Medium,September,Europe
+138,Destination Discovery,Water Sports,Exploratory,Low,December,Oceania
+139,Trip Planning,Rail Travel,Informational,Medium,May,Europe
+140,Destination Discovery,Weekend Getaways,Exploratory,Low,April,Asia
+141,Content Creation,Blog Writing,Creative,High,July,Europe
+142,Trip Planning,Gap Year Travel,Informational,High,August,Global
+143,Destination Discovery,Cultural Attractions,Exploratory,Low,March,Europe
+144,Trip Planning,Budget Travel,Informational,Medium,June,Africa
+145,Destination Discovery,Unique Experiences,Exploratory,Medium,October,South America
+146,Trip Planning,Cultural Travel,Creative,High,November,Asia
+147,Destination Discovery,Hiking,Exploratory,Medium,July,North America
+148,Trip Planning,Island Travel,Informational,High,January,South America
+149,Food & Cuisine,Food Tourism,Exploratory,Medium,April,Europe
+150,Trip Planning,Packing & Gear,Informational,Medium,May,Asia
+151,Destination Discovery,Off the Beaten Path,Exploratory,Low,February,Asia
+152,Language & Culture,Cultural Experiences,Informational,Medium,September,Oceania
+153,Destination Discovery,Wildlife Tourism,Exploratory,Medium,June,Europe
+154,Content Creation,Travel Narrative,Creative,High,March,Africa
+155,Visa & Documents,Customs Rules,Informational,Low,November,Global
+156,Trip Planning,Digital Nomad Travel,Informational,High,August,Asia
+157,Trip Planning,Guided Tours,Informational,Medium,April,Europe
+158,Destination Discovery,Photography,Exploratory,Low,October,Europe
+159,Content Creation,Blog Writing,Creative,High,January,Asia
+160,Destination Discovery,Nature & Parks,Exploratory,Medium,September,North America
+161,Trip Planning,Water Travel,Informational,High,July,Europe
+162,Food & Cuisine,Local Food,Exploratory,Low,May,Asia
+163,Trip Planning,Destination Guide,Creative,Medium,March,South America
+164,Visa & Documents,Visa Process,Informational,Medium,December,Asia
+165,Trip Planning,Budget Travel,Informational,Medium,June,Europe
+166,Destination Discovery,Adventure Travel,Exploratory,Medium,August,Europe
+167,Content Creation,Review Writing,Creative,Medium,November,Asia
+168,Trip Planning,Rail Travel,Informational,Low,February,Asia
+169,Accommodation,Luxury Travel,Exploratory,Medium,January,North America
+170,Destination Discovery,Hiking,Exploratory,Medium,April,Asia
+171,Content Creation,Social Media,Creative,Low,July,Europe
+172,Trip Planning,Road Trip,Informational,High,September,Europe
+173,Destination Discovery,Cultural Attractions,Exploratory,Medium,October,Africa
+174,Health & Safety,Travel Insurance,Informational,Medium,March,Global
+175,Trip Planning,Cultural Travel,Creative,High,December,Asia
+176,Destination Discovery,Adventure Travel,Exploratory,Low,August,Europe
+177,Trip Planning,Itinerary Planning,Informational,High,May,Africa
+178,Accommodation,Budget Travel,Transactional,Low,June,Europe
+179,Destination Discovery,Wildlife Tourism,Exploratory,Medium,November,Asia
+180,Content Creation,Blog Writing,Creative,High,January,Asia
+181,Destination Discovery,Adventure Travel,Exploratory,Medium,February,Oceania
+182,Trip Planning,Seasonal Travel,Informational,Medium,October,Europe
+183,Destination Discovery,Seasonal Travel,Exploratory,Low,March,Europe
+184,Language & Culture,Cultural Experiences,Creative,Medium,April,Asia
+185,Trip Planning,Scenic Routes,Informational,Low,July,Europe
+186,Destination Discovery,Water Sports,Exploratory,Medium,September,Africa
+187,Content Creation,Video Scripting,Creative,High,November,Asia
+188,Destination Discovery,Seasonal Travel,Exploratory,Medium,December,South America
+189,Trip Planning,Food Tourism,Informational,High,May,Europe
+190,Destination Discovery,Nightlife,Exploratory,Low,August,Europe
+191,Trip Planning,Destination Guide,Creative,High,February,Asia
+192,Trip Planning,Itinerary Planning,Informational,Medium,October,Asia
+193,Trip Planning,Rail Travel,Exploratory,High,January,Asia
+194,Destination Discovery,Beach Vacations,Exploratory,Low,June,North America
+195,Content Creation,Blog Writing,Creative,High,March,South America
+196,Trip Planning,Budget Travel,Informational,High,July,Europe
+197,Destination Discovery,Off the Beaten Path,Exploratory,Medium,April,Africa
+198,Trip Planning,Destination Guide,Creative,Medium,November,Europe
+199,Food & Cuisine,Dietary Travel,Informational,Medium,August,Europe
+200,Accommodation,Wellness Travel,Exploratory,High,September,Asia`;
+
+// ═══════════════════════════════════════════════════════
+//  PARSE
+// ═══════════════════════════════════════════════════════
+function parseCSV(str) {
+  const lines = str.trim().split('\n');
+  const headers = lines[0].split(',');
+  return lines.slice(1).map(line => {
+    const vals = line.split(',');
+    const obj = {};
+    headers.forEach((h, i) => obj[h.trim()] = vals[i]?.trim());
+    return obj;
+  });
+}
+const data = parseCSV(RAW);
+
+// ═══════════════════════════════════════════════════════
+//  COLOUR MAPS
+// ═══════════════════════════════════════════════════════
+const regionColor = d3.scaleOrdinal()
+  .domain(["Europe","Asia","North America","South America","Africa","Oceania","Global","Antarctica"])
+  .range(["#5eacf0","#e8a832","#5edb8e","#a06edb","#db5e6e","#f07d5e","#7a7f94","#b8c4d4"]);
+
+const categoryColor = d3.scaleOrdinal()
+  .domain(["Trip Planning","Destination Discovery","Content Creation","Accommodation","Visa & Documents","Health & Safety","Food & Cuisine","Language & Culture","Sustainable Travel"])
+  .range(["#e8a832","#5eacf0","#a06edb","#5edb8e","#db5e6e","#f07d5e","#f5c842","#7ec8e3","#6bcb77"]);
+
+const intentColor = d3.scaleOrdinal()
+  .domain(["Informational","Exploratory","Creative","Transactional","Utility"])
+  .range(["#5eacf0","#e8a832","#a06edb","#5edb8e","#db5e6e"]);
+
+const complexColor = d3.scaleOrdinal()
+  .domain(["Low","Medium","High"])
+  .range(["#5edb8e","#e8a832","#db5e6e"]);
+
+// ═══════════════════════════════════════════════════════
+//  TOOLTIP HELPERS
+// ═══════════════════════════════════════════════════════
+const tip = document.getElementById('tooltip');
+function showTip(html, evt) {
+  tip.innerHTML = html;
+  tip.classList.add('show');
+  positionTip(evt);
+}
+function hideTip() { tip.classList.remove('show'); }
+function positionTip(evt) {
+  const x = evt.clientX, y = evt.clientY;
+  const rw = window.innerWidth;
+  tip.style.left = (x + 14 > rw - 230 ? x - 230 : x + 14) + 'px';
+  tip.style.top  = (y - 10) + 'px';
+}
+document.addEventListener('mousemove', e => { if(tip.classList.contains('show')) positionTip(e); });
+
+// ═══════════════════════════════════════════════════════
+//  TAB SWITCHING
+// ═══════════════════════════════════════════════════════
+const tabs = document.querySelectorAll('.nav-tabs button');
+const views = { overview, sunburst, heatmap, chord, timeline };
+const rendered = {};
+
+tabs.forEach(btn => {
+  btn.addEventListener('click', () => {
+    tabs.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    const id = btn.dataset.view;
+    document.getElementById('view-' + id).classList.add('active');
+    if (!rendered[id]) { views[id](); rendered[id] = true; }
+  });
+});
+
+// ═══════════════════════════════════════════════════════
+//  1 – OVERVIEW  (stats + grouped bar by region)
+// ═══════════════════════════════════════════════════════
+function overview() {
+  rendered.overview = true;
+
+  // Stats
+  const stats = [
+    { num: 200, label: 'Total Prompts' },
+    { num: 9,   label: 'Categories' },
+    { num: 8,   label: 'Regions' },
+    { num: 5,   label: 'Intent Types' }
+  ];
+  document.getElementById('statsRow').innerHTML = stats.map(s =>
+    `<div class="stat-card"><div class="stat-num">${s.num}</div><div class="stat-label">${s.label}</div></div>`
+  ).join('');
+
+  // Grouped bar: Region (x) × Category (colour)
+  const regions = ["Europe","Asia","North America","South America","Africa","Oceania","Global"];
+  const categories = ["Trip Planning","Destination Discovery","Content Creation","Accommodation","Visa & Documents","Health & Safety","Food & Cuisine","Language & Culture","Sustainable Travel"];
+
+  // aggregate
+  const agg = {};
+  regions.forEach(r => { agg[r] = {}; categories.forEach(c => agg[r][c] = 0); });
+  data.forEach(d => { if(agg[d.Region]) agg[d.Region][d.Category]++; });
+
+  const container = document.getElementById('bar-container');
+  const W = container.clientWidth || 1060;
+  const margin = { top: 20, right: 24, bottom: 56, left: 42 };
+  const width = W - margin.left - margin.right;
+  const height = 320 - margin.top - margin.bottom;
+
+  const svg = d3.select(container).append('svg')
+    .attr('width', W).attr('height', 320);
+  const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+
+  const x0 = d3.scaleBand().domain(regions).range([0, width]).paddingInner(0.3);
+  const x1 = d3.scaleBand().domain(categories).range([0, x0.bandwidth()]).padding(0.05);
+  const y  = d3.scaleLinear().domain([0, 30]).nice().range([height, 0]);
+
+  // grid
+  g.append('g').attr('class','grid')
+    .call(d3.axisLeft(y).ticks(5).tickSize(-width).tickFormat(''))
+    .selectAll('line').attr('class','grid-line').attr('stroke','#252836');
+  g.select('.grid .domain').remove();
+
+  // x axis
+  g.append('g').attr('transform',`translate(0,${height})`)
+    .call(d3.axisBottom(x0).tickSize(0))
+    .selectAll('text').attr('class','axis-label').style('fill','#7a7f94');
+  g.select('.domain').remove();
+
+  // y axis
+  g.append('g').call(d3.axisLeft(y).ticks(5).tickSize(0))
+    .selectAll('text').attr('class','axis-label').style('fill','#7a7f94');
+  g.select('.domain').remove();
+
+  // bars
+  const barGroup = g.selectAll('.bar-region').data(regions).enter().append('g')
+    .attr('class','bar-group')
+    .attr('transform', d => `translate(${x0(d)},0)`);
+
+  barGroup.selectAll('rect').data(r => categories.map(c => ({ cat: c, val: agg[r][c], region: r })))
+    .enter().append('rect')
+    .attr('x', d => x1(d.cat))
+    .attr('width', x1.bandwidth())
+    .attr('y', d => y(d.val))
+    .attr('height', d => height - y(d.val))
+    .attr('rx', 3)
+    .attr('fill', d => categoryColor(d.cat))
+    .on('mouseover', function(evt, d) {
+      showTip(`<div class="t-title">${d.region}</div>
+               <div class="t-row"><span>${d.cat}</span><span class="t-val">${d.val}</span></div>`, evt);
+    })
+    .on('mousemove', e => positionTip(e))
+    .on('mouseout', hideTip);
+
+  // legend
+  const leg = d3.select(container).append('div').attr('class','legend');
+  categories.forEach(c => {
+    leg.append('div').attr('class','legend-item')
+      .html(`<div class="legend-swatch" style="background:${categoryColor(c)}"></div>${c}`);
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+//  2 – SUNBURST  (Category → Sub-Category)
+// ═══════════════════════════════════════════════════════
+function sunburst() {
+  // Build hierarchy
+  const nest = d3.group(data, d => d.Category, d => d.Sub_Category);
+  const root = { name: 'All', children: [] };
+  nest.forEach((subMap, cat) => {
+    const catNode = { name: cat, children: [] };
+    subMap.forEach((items, sub) => {
+      catNode.children.push({ name: sub, value: items.length, category: cat });
+    });
+    root.children.push(catNode);
+  });
+
+  const hierarchy = d3.hierarchy(root).sum(d => d.value).sort((a, b) => b.value - a.value);
+  const partition = d3.partition().size([2 * Math.PI, 3]);
+  partition(hierarchy);
+
+  const container = document.getElementById('sunburst-container');
+  const W = Math.min(container.clientWidth || 700, 660);
+  const radius = W / 2;
+
+  const svg = d3.select(container).append('svg')
+    .attr('width', W).attr('height', W);
+  const g = svg.append('g').attr('transform', `translate(${W/2},${W/2})`);
+
+  const arc = d3.arc()
+    .innerRadius(d => (d.depth - 1) * (radius / 3) + (d.depth === 0 ? 0 : 18))
+    .outerRadius(d => d.depth * (radius / 3) + (d.depth === 0 ? 0 : 6))
+    .startAngle(d => d.x0)
+    .endAngle(d => d.x1)
+    .padAngle(d => d.depth > 0 ? 0.012 : 0);
+
+  // Filter: skip root (depth 0), draw depth 1 (cat) & 2 (sub)
+  const paths = g.selectAll('.sun-arc')
+    .data(hierarchy.descendants().filter(d => d.depth > 0))
+    .enter().append('path')
+    .attr('class', 'sun-arc')
+    .attr('d', arc)
+    .attr('fill', d => {
+      const cat = d.depth === 1 ? d.data.name : d.parent.data.name;
+      return categoryColor(cat);
+    })
+    .attr('opacity', d => d.depth === 1 ? 1 : 0.72)
+    .attr('stroke', '#0f1117')
+    .attr('stroke-width', 1.5)
+    .on('mouseover', function(evt, d) {
+      const cat = d.depth === 1 ? d.data.name : d.parent.data.name;
+      const label = d.depth === 1
+        ? `<div class="t-title">${d.data.name}</div><div class="t-row"><span>Total prompts</span><span class="t-val">${d.value}</span></div>`
+        : `<div class="t-title">${d.data.name}</div><div class="t-row"><span>Category</span><span class="t-val">${cat}</span></div><div class="t-row"><span>Count</span><span class="t-val">${d.value}</span></div>`;
+      showTip(label, evt);
+      // dim siblings
+      paths.attr('opacity', p => {
+        if (d.depth === 1) return (p.depth === 1 && p !== d) || (p.depth === 2 && p.parent !== d) ? 0.15 : 1;
+        return (p.depth === 1 && p !== d.parent) || (p.depth === 2 && p.parent !== d.parent) ? 0.15 : 1;
+      });
+    })
+    .on('mousemove', e => positionTip(e))
+    .on('mouseout', function() {
+      hideTip();
+      paths.attr('opacity', d => d.depth === 1 ? 1 : 0.72);
+    });
+
+  // Center label
+  const centerText = g.append('text').attr('text-anchor','middle').attr('dy','-0.2em')
+    .style('fill','#fff').style('font-size','1.05rem').style('font-weight','600').style('font-family','Playfair Display,serif');
+  g.append('text').attr('text-anchor','middle').attr('dy','1.1em')
+    .style('fill','#7a7f94').style('font-size','0.78rem').text('200 prompts');
+  centerText.text('Travel');
+
+  // Legend
+  const categories = [...new Set(data.map(d => d.Category))];
+  const leg = d3.select(container).append('div').attr('class','legend');
+  categories.forEach(c => {
+    leg.append('div').attr('class','legend-item')
+      .html(`<div class="legend-swatch" style="background:${categoryColor(c)}"></div>${c}`);
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+//  3 – HEATMAP  (Category × Complexity)
+// ═══════════════════════════════════════════════════════
+function heatmap() {
+  const categories = ["Trip Planning","Destination Discovery","Content Creation","Accommodation","Visa & Documents","Health & Safety","Food & Cuisine","Language & Culture","Sustainable Travel"];
+  const complexities = ["Low","Medium","High"];
+
+  // Aggregate
+  const counts = {};
+  categories.forEach(c => { counts[c] = {}; complexities.forEach(x => counts[c][x] = 0); });
+  data.forEach(d => { if(counts[d.Category]) counts[d.Category][d.Complexity]++; });
+
+  const container = document.getElementById('heatmap-container');
+  const W = container.clientWidth || 1060;
+  const margin = { top: 24, right: 100, bottom: 40, left: 160 };
+  const width  = W - margin.left - margin.right;
+  const cellH  = 44;
+  const height = categories.length * cellH;
+
+  const svg = d3.select(container).append('svg')
+    .attr('width', W).attr('height', height + margin.top + margin.bottom);
+  const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+
+  const x = d3.scaleBand().domain(complexities).range([0, width]).padding(0.08);
+  const y = d3.scaleBand().domain(categories).range([0, height]).padding(0.06);
+
+  // colour scale
+  const maxVal = d3.max(categories, c => d3.max(complexities, x => counts[c][x]));
+  const colorScale = d3.scaleSequential([0, maxVal]).interpolator(d3.interpolateRgb("#1a2535","#e8a832"));
+
+  // y labels
+  g.selectAll('.y-label').data(categories).enter().append('text')
+    .attr('class','axis-label')
+    .attr('x', -12).attr('y', d => y(d) + y.bandwidth()/2)
+    .attr('text-anchor','end').attr('dominant-baseline','middle')
+    .text(d => d);
+
+  // x labels
+  g.selectAll('.x-label').data(complexities).enter().append('text')
+    .attr('class','axis-label')
+    .attr('x', d => x(d) + x.bandwidth()/2).attr('y', -8)
+    .attr('text-anchor','middle')
+    .text(d => d);
+
+  // cells
+  const cells = g.selectAll('.heat-row').data(categories).enter().append('g')
+    .attr('transform', c => `translate(0,${y(c)})`);
+
+  cells.selectAll('.heat-cell').data(c => complexities.map(x => ({ cat: c, comp: x, val: counts[c][x] })))
+    .enter().append('rect')
+    .attr('class','heat-cell')
+    .attr('x', d => x(d.comp))
+    .attr('width', x.bandwidth())
+    .attr('y', 0)
+    .attr('height', y.bandwidth())
+    .attr('fill', d => colorScale(d.val))
+    .on('mouseover', function(evt, d) {
+      showTip(`<div class="t-title">${d.cat}</div>
+               <div class="t-row"><span>Complexity</span><span class="t-val">${d.comp}</span></div>
+               <div class="t-row"><span>Count</span><span class="t-val">${d.val}</span></div>`, evt);
+    })
+    .on('mousemove', e => positionTip(e))
+    .on('mouseout', hideTip);
+
+  // value labels inside cells
+  cells.selectAll('.heat-val').data(c => complexities.map(x => ({ cat: c, comp: x, val: counts[c][x] })))
+    .enter().append('text')
+    .attr('class','heat-val')
+    .attr('x', d => x(d.comp) + x.bandwidth()/2)
+    .attr('y', y.bandwidth()/2)
+    .attr('text-anchor','middle')
+    .attr('dominant-baseline','middle')
+    .attr('fill', d => d.val > maxVal * 0.55 ? '#fff' : '#ccc')
+    .style('font-size','13px').style('font-weight','600')
+    .text(d => d.val);
+
+  // colour-scale legend bar
+  const legendW = 120, legendH = 12;
+  const legG = g.append('g').attr('transform', `translate(${width + 20}, ${height/2 - legendH})`);
+  const defs = svg.append('defs');
+  const grad = defs.append('linearGradient').attr('id','heatGrad');
+  grad.selectAll('stop').data([0,0.25,0.5,0.75,1]).enter().append('stop')
+    .attr('offset', d => d*100 + '%')
+    .attr('stop-color', d => colorScale(d * maxVal));
+  legG.append('rect').attr('width', legendW).attr('height', legendH).attr('rx',3)
+    .attr('fill','url(#heatGrad)');
+  legG.append('text').attr('x',0).attr('y',legendH+14).attr('class','axis-label').text('0');
+  legG.append('text').attr('x',legendW).attr('y',legendH+14).attr('class','axis-label').attr('text-anchor','end').text(maxVal);
+  legG.append('text').attr('x',legendW/2).attr('y',-6).attr('class','axis-label').attr('text-anchor','middle').text('Count');
+}
+
+// ═══════════════════════════════════════════════════════
+//  4 – CHORD  (Category ↔ Intent)
+// ═══════════════════════════════════════════════════════
+function chord() {
+  const categories = ["Trip Planning","Destination Discovery","Content Creation","Accommodation","Visa & Documents","Health & Safety","Food & Cuisine","Language & Culture","Sustainable Travel"];
+  const intents = ["Informational","Exploratory","Creative","Transactional","Utility"];
+  const nodes = [...categories, ...intents];   // 0–8 cat, 9–13 intent
+
+  // Build matrix (14×14)
+  const n = nodes.length;
+  const matrix = Array.from({ length: n }, () => Array(n).fill(0));
+  data.forEach(d => {
+    const ci = categories.indexOf(d.Category);
+    const ii = intents.indexOf(d.Intent);
+    if (ci >= 0 && ii >= 0) {
+      matrix[ci][categories.length + ii]++;
+      matrix[categories.length + ii][ci]++;
+    }
+  });
+
+  const container = document.getElementById('chord-container');
+  const W = Math.min(container.clientWidth || 700, 660);
+  const margin = { top: 30, right: 30, bottom: 30, left: 30 };
+  const size = W - margin.left - margin.right;
+  const outerRadius = size / 2 - 40;
+  const innerRadius = outerRadius - 22;
+
+  const svg = d3.select(container).append('svg')
+    .attr('width', W).attr('height', W);
+  const g = svg.append('g').attr('transform', `translate(${W/2},${W/2})`);
+
+  const chordLayout = d3.chord().padAngle(0.06).sortSubgroups(d3.descending);
+  const chords = chordLayout(matrix);
+
+  const arcGen = d3.arc().innerRadius(innerRadius).outerRadius(outerRadius);
+  const ribbonGen = d3.ribbon().radius(innerRadius - 2);
+
+  // colour for any node index
+  function nodeColor(i) {
+    return i < categories.length ? categoryColor(categories[i]) : intentColor(intents[i - categories.length]);
+  }
+
+  // Groups (arcs)
+  const group = g.append('g').selectAll('.chord-group')
+    .data(chords.groups).enter().append('g').attr('class','chord-group');
+
+  group.append('path').attr('class','arc')
+    .attr('d', arcGen)
+    .attr('fill', d => nodeColor(d.index))
+    .attr('stroke', '#0f1117').attr('stroke-width',1.5)
+    .on('mouseover', function(evt, d) {
+      showTip(`<div class="t-title">${nodes[d.index]}</div>
+               <div class="t-row"><span>Total links</span><span class="t-val">${d.value}</span></div>`, evt);
+      ribbons.attr('opacity', r => r.source.index === d.index || r.target.index === d.index ? 1 : 0.08);
+    })
+    .on('mousemove', e => positionTip(e))
+    .on('mouseout', function() { hideTip(); ribbons.attr('opacity',0.55); });
+
+  // Labels
+  group.append('text')
+    .each(d => { d.angle = (d.startAngle + d.endAngle) / 2; })
+    .attr('dy', '0.35em')
+    .attr('transform', d =>
+      `rotate(${(d.angle * 180 / Math.PI - 90)}) translate(${outerRadius + 10})${d.angle > Math.PI ? ' rotate(180)' : ''}`)
+    .attr('text-anchor', d => d.angle > Math.PI ? 'end' : null)
+    .attr('class','axis-label')
+    .style('font-size','10px')
+    .text(d => nodes[d.index]);
+
+  // Ribbons
+  const ribbons = g.append('g').selectAll('.ribbon')
+    .data(chords).enter().append('path')
+    .attr('class','ribbon')
+    .attr('d', ribbonGen)
+    .attr('fill', d => nodeColor(d.source.index))
+    .attr('opacity', 0.55)
+    .attr('stroke', '#0f1117').attr('stroke-width', 0.8)
+    .on('mouseover', function(evt, d) {
+      showTip(`<div class="t-title">${nodes[d.source.index]} ↔ ${nodes[d.target.index]}</div>
+               <div class="t-row"><span>Prompts</span><span class="t-val">${d.source.value}</span></div>`, evt);
+      ribbons.attr('opacity', r => r === d ? 1 : 0.08);
+    })
+    .on('mousemove', e => positionTip(e))
+    .on('mouseout', function() { hideTip(); ribbons.attr('opacity',0.55); });
+
+  // Legend
+  const leg = d3.select(container).append('div').attr('class','legend');
+  categories.forEach(c => leg.append('div').attr('class','legend-item')
+    .html(`<div class="legend-swatch" style="background:${categoryColor(c)}"></div>${c}`));
+  intents.forEach(i => leg.append('div').attr('class','legend-item')
+    .html(`<div class="legend-swatch" style="background:${intentColor(i)}; border:2px dashed #555"></div>${i}`));
+}
+
+// ═══════════════════════════════════════════════════════
+//  5 – TIMELINE  (Stacked-area by Region over months)
+// ═══════════════════════════════════════════════════════
+function timeline() {
+  const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const regions = ["Europe","Asia","North America","South America","Africa","Oceania","Global"];
+
+  // aggregate
+  const table = months.map(m => {
+    const row = { month: m };
+    regions.forEach(r => row[r] = 0);
+    return row;
+  });
+  data.forEach(d => {
+    const row = table.find(t => t.month === d.Estimated_Month);
+    if (row && row[d.Region] !== undefined) row[d.Region]++;
+  });
+
+  const stack = d3.stack().keys(regions).order(d3.stackOrderInsideOut).offset(d3.stackOffsetNone);
+  const series = stack(table);
+
+  const container = document.getElementById('timeline-container');
+  const W = container.clientWidth || 1060;
+  const margin = { top: 20, right: 24, bottom: 52, left: 42 };
+  const width = W - margin.left - margin.right;
+  const height = 340 - margin.top - margin.bottom;
+
+  const svg = d3.select(container).append('svg').attr('width', W).attr('height', 340);
+  const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+
+  const x = d3.scalePoint().domain(months).range([0, width]);
+  const yMax = d3.max(series, layer => d3.max(layer, d => d[1]));
+  const y = d3.scaleLinear().domain([0, yMax + 2]).nice().range([height, 0]);
+
+  // grid
+  g.append('g').call(d3.axisLeft(y).ticks(5).tickSize(-width).tickFormat(''))
+    .selectAll('line').attr('class','grid-line').attr('stroke','#252836');
+  g.select('.grid .domain, .domain').remove();
+
+  // axes
+  g.append('g').attr('transform',`translate(0,${height})`)
+    .call(d3.axisBottom(x).tickSize(0))
+    .selectAll('text').attr('class','axis-label').style('fill','#7a7f94').style('font-size','11px');
+  g.select('.domain').remove();
+  g.append('g').call(d3.axisLeft(y).ticks(5).tickSize(0))
+    .selectAll('text').attr('class','axis-label').style('fill','#7a7f94');
+  g.select('.domain').remove();
+
+  // area generator
+  const areaGen = d3.area()
+    .x(d => x(d.data.month))
+    .y0(d => y(d[0]))
+    .y1(d => y(d[1]))
+    .curve(d3.curveCatmullRom.alpha(0.5));
+
+  const lineGen = d3.line()
+    .x(d => x(d.data.month))
+    .y(d => y(d[1]))
+    .curve(d3.curveCatmullRom.alpha(0.5));
+
+  // layers
+  const layer = g.selectAll('.area-layer').data(series).enter().append('g').attr('class','area-layer');
+
+  layer.append('path').attr('class','area-path')
+    .attr('d', areaGen)
+    .attr('fill', (d, i) => regionColor(regions[i]))
+    .attr('opacity', 0.45);
+
+  layer.append('path').attr('class','line-path')
+    .attr('d', lineGen)
+    .attr('stroke', (d, i) => regionColor(regions[i]))
+    .attr('stroke-width', 2);
+
+  // Dots + hover per region-month
+  layer.selectAll('.dot-circle').data(d => d).enter().append('circle')
+    .attr('class','dot-circle')
+    .attr('cx', d => x(d.data.month))
+    .attr('cy', d => y(d[1]))
+    .attr('r', 3.5)
+    .attr('fill', (d, i, nodes) => {
+      // find which series index this belongs to
+      const layerIdx = d3.select(nodes[0].parentNode).datum().index;
+      return regionColor(regions[layerIdx]);
+    })
+    .attr('stroke','#0f1117').attr('stroke-width',1.5)
+    .on('mouseover', function(evt, d) {
+      const layerIdx = d3.select(this.parentNode).datum().index;
+      const val = d[1] - d[0];
+      showTip(`<div class="t-title">${regions[layerIdx]}</div>
+               <div class="t-row"><span>Month</span><span class="t-val">${d.data.month}</span></div>
+               <div class="t-row"><span>Prompts</span><span class="t-val">${val}</span></div>`, evt);
+      d3.select(this).attr('r', 5.5);
+    })
+    .on('mousemove', e => positionTip(e))
+    .on('mouseout', function() { hideTip(); d3.select(this).attr('r', 3.5); });
+
+  // Legend
+  const leg = d3.select(container).append('div').attr('class','legend');
+  regions.forEach(r => leg.append('div').attr('class','legend-item')
+    .html(`<div class="legend-swatch" style="background:${regionColor(r)}"></div>${r}`));
+}
+</script>
+</body>
+</html>
